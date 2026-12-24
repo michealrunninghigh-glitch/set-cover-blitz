@@ -27,12 +27,59 @@ import os
 
 
 def solve_instance(u, masks):
+    if u == 0:
+        return 0
     full = (1 << u) - 1
     union = 0
     for m in masks:
         union |= m
     if union != full:
         return -1
+
+    # Essential subsets: an element lying in exactly one subset forces
+    # that subset into every cover.  Take it, drop the elements it
+    # covers, compactly relabel the rest, and solve the smaller
+    # instance.  Dedupe first so copies cannot hide an essential
+    # element; empty subsets are useless.
+    masks = [m for m in dict.fromkeys(masks) if m]
+    deg = [0] * u
+    sole = [-1] * u
+    for i, m in enumerate(masks):
+        mm = m
+        while mm:
+            b = mm & -mm
+            e = b.bit_length() - 1
+            deg[e] += 1
+            sole[e] = i
+            mm ^= b
+    pick = -1
+    for e in range(u):
+        if deg[e] == 1:
+            pick = sole[e]
+            break
+    if pick >= 0:
+        covered = masks[pick]
+        remap = [-1] * u
+        new_u = 0
+        for e in range(u):
+            if not (covered >> e) & 1:
+                remap[e] = new_u
+                new_u += 1
+        if new_u == 0:
+            return 1
+        rest = []
+        for i, m in enumerate(masks):
+            if i == pick:
+                continue
+            nm = 0
+            mm = m & ~covered
+            while mm:
+                b = mm & -mm
+                nm |= 1 << remap[b.bit_length() - 1]
+                mm ^= b
+            if nm:
+                rest.append(nm)
+        return 1 + solve_instance(new_u, rest)
 
     # Drop duplicates / empty subsets, sort by size descending, and drop
     # any subset contained in a larger one.
@@ -172,6 +219,16 @@ def solve_instance(u, masks):
             return False
         if k <= memo.get(unc, -1):
             return False
+        e = (unc & -unc).bit_length() - 1
+        bit = 1 << e
+        if k == 1:
+            # A single subset either covers everything or not; the
+            # packing loop below cannot change that verdict.
+            for m in elig:
+                if m & bit and m & unc == unc:
+                    return True
+            memo[unc] = k
+            return False
         c = 0
         x = unc
         while x:
@@ -181,14 +238,6 @@ def solve_instance(u, masks):
                 memo[unc] = k
                 return False
             x &= ~neigh[b.bit_length() - 1]
-        e = (unc & -unc).bit_length() - 1
-        bit = 1 << e
-        if k == 1:
-            for m in elig:
-                if m & bit and m & unc == unc:
-                    return True
-            memo[unc] = k
-            return False
         for m in elig:
             if not m & bit:
                 continue
